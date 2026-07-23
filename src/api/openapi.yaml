@@ -1,0 +1,1174 @@
+openapi: 3.0.3
+
+info:
+  title: Gaming Platform API
+  description: >
+    API-first specification for the gaming platform. Defines authentication,
+    player profiles, games catalog, gifting and leaderboard endpoints.
+    Shared contract consumed by CMS, QA and Platform teams.
+
+
+    Status legend:
+      - Auth, Players, Games, Gifts and Leaderboard sections are IMPLEMENTED and
+        match the JPA model.
+  version: 1.0.0
+  contact:
+    name: API Team (Task 1 owner)
+
+servers:
+  - url: https://api.example.com/v1
+    description: Production
+  - url: https://staging-api.example.com/v1
+    description: Staging
+  - url: http://localhost:8080/v1
+    description: Local development
+
+tags:
+  - name: Auth
+    description: Registration and authentication (IMPLEMENTED)
+  - name: Players
+    description: Player profiles, account management and progress (IMPLEMENTED)
+  - name: Games
+    description: Games catalog (IMPLEMENTED)
+  - name: Items
+    description: Game items catalog management (IMPLEMENTED)
+  - name: Gifts
+    description: Sending gifts between players (IMPLEMENTED)
+  - name: Leaderboard
+    description: Rankings by progress, global or per-game (IMPLEMENTED)
+
+# Applied globally; endpoints that must stay public override this with `security: []`.
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new player account
+      operationId: registerPlayer
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created; the player is logged in and a token is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Username or email already in use
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate and obtain a JWT
+      operationId: loginPlayer
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /players/me:
+    get:
+      tags: [Players]
+      summary: Get the authenticated player's profile
+      operationId: getCurrentPlayer
+      responses:
+        '200':
+          description: Current player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [Players]
+      summary: Update the authenticated player's profile
+      operationId: updateProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Updated player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /players/me/progress:
+    post:
+      tags: [Players]
+      summary: Accumulate progress (XP) for the authenticated player
+      operationId: addProgress
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddProgressRequest'
+      responses:
+        '200':
+          description: Updated player profile (new xp / derived level)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: gameId provided but does not match an existing game
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /players/me/inventory:
+    get:
+      tags: [Players]
+      summary: List the authenticated player's item inventory
+      operationId: getMyInventory
+      responses:
+        '200':
+          description: Inventory entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InventoryItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Players]
+      summary: Acquire an item into the inventory (interim until gifts/rewards)
+      operationId: acquireItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcquireItemRequest'
+      responses:
+        '200':
+          description: Updated inventory
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InventoryItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /players/me/password:
+    patch:
+      tags: [Players]
+      summary: Change the authenticated player's password
+      description: >
+        Requires a valid token. A wrong `currentPassword` returns
+        400 INCORRECT_PASSWORD (not 401 - the caller is authenticated, only the
+        body field is wrong); a missing/invalid token returns 401.
+      operationId: changePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Password changed successfully
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /players/{id}/role:
+    patch:
+      tags: [Players]
+      summary: Change a player's role (admin only)
+      description: >
+        Platform-administration action, restricted to the ADMIN role - other
+        roles (including DEVELOPER) get 403 FORBIDDEN. Sets the target player's
+        role to one of PLAYER / DEVELOPER / ADMIN (e.g. promoting a player to
+        DEVELOPER so they can create games). The role is carried in the JWT, so
+        the change takes effect on the target's next token (re-login), not on
+        tokens already issued.
+      operationId: updatePlayerRole
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoleRequest'
+      responses:
+        '200':
+          description: Updated role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerRole'
+        '400':
+          description: Invalid role value (400 INVALID_ROLE) or malformed payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /players/{id}:
+    delete:
+      tags: [Players]
+      summary: Delete a player account (admin only)
+      description: >
+        Platform-administration action, restricted to the ADMIN role - other
+        roles (including DEVELOPER) get 403 FORBIDDEN. Hard delete: the player
+        row and all data referencing them (gifts sent/received, inventory,
+        progress events, per-game scores) are removed. Irreversible.
+      operationId: deletePlayer
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '204':
+          description: Player deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /players/{id}/profile:
+    get:
+      tags: [Players]
+      summary: Get a player's public profile by id
+      operationId: getPlayerProfile
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Players]
+      summary: Update a player's profile by id
+      description: >
+        Equivalent to `PATCH /players/me`, addressed by id instead of the
+        authenticated caller. The caller must be the player identified by
+        `id` - updating another player's profile returns 403.
+      operationId: updatePlayerProfile
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Updated player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /players/{id}/coins:
+    post:
+      tags: [Players]
+      summary: Add coins to a player's balance by id
+      description: >
+        The caller must be the player identified by `id` - adding coins to
+        another player's balance returns 403.
+      operationId: addCoins
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddCoinsRequest'
+      responses:
+        '200':
+          description: Updated player profile (new coins balance)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /games:
+    get:
+      tags: [Games]
+      summary: List available games
+      operationId: listGames
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: category
+          in: query
+          description: Filter games to only those matching this category exactly.
+          schema:
+            type: string
+            example: arcade
+      responses:
+        '200':
+          description: Paginated list of games
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Games]
+      summary: Create a new game (developer only)
+      description: >
+        Requires the DEVELOPER role. Other roles (including ADMIN) get
+        403 FORBIDDEN - roles are separate, ADMIN does not create games.
+      operationId: createGame
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGameRequest'
+      responses:
+        '201':
+          description: Game created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A game with this name already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /items:
+    post:
+      tags: [Items]
+      summary: Create a new item (admin only)
+      description: >
+        Platform-administration action, restricted to the ADMIN role - other
+        roles (including DEVELOPER) get 403 FORBIDDEN. The item belongs to an
+        existing game (gameId); an unknown gameId returns 404 GAME_NOT_FOUND.
+      operationId: createItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateItemRequest'
+      responses:
+        '201':
+          description: Item created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: gameId does not match an existing game
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /gifts/send:
+    post:
+      tags: [Gifts]
+      summary: Send an item, already owned by the sender, as a gift to another player
+      operationId: sendGift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendGiftRequest'
+      responses:
+        '201':
+          description: Gift sent successfully (item moved from sender's to receiver's inventory)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gift'
+        '400':
+          description: Invalid request (e.g. gifting yourself, or insufficient item quantity)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Recipient or item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /gifts/sent:
+    get:
+      tags: [Gifts]
+      summary: List gifts sent by the authenticated player
+      operationId: getSentGifts
+      responses:
+        '200':
+          description: Gifts sent, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Gift'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /gifts/received:
+    get:
+      tags: [Gifts]
+      summary: List gifts received by the authenticated player
+      operationId: getReceivedGifts
+      responses:
+        '200':
+          description: Gifts received, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Gift'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /gifts/{id}/accept:
+    post:
+      tags: [Gifts]
+      summary: Accept a received gift (SENT -> ACCEPTED)
+      operationId: acceptGift
+      parameters:
+        - $ref: '#/components/parameters/GiftId'
+      responses:
+        '200':
+          description: Gift accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gift'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Only the recipient may accept this gift
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Gift was already accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /leaderboard:
+    get:
+      tags: [Leaderboard]
+      summary: Get the leaderboard ranked by progress
+      description: >
+        Without `gameId`, ranks all players globally by their total xp.
+        Without `period` (or `period=all-time`), ranks by the all-time xp
+        total. With `period`, ranks only by xp accumulated within that
+        sliding window (e.g. `period=weekly` = last 7 days).
+        With `gameId`, ranks players by their stored per-game score - a flat
+        value last set via `PUT /leaderboard/{gameId}/score` (no formula, no
+        history). `period` does not apply to the per-game leaderboard and is
+        ignored; the response always reports `period: "all-time"` in that case.
+      operationId: getLeaderboard
+      parameters:
+        - name: gameId
+          in: query
+          description: Rank by stored per-game score for a specific game, instead of global xp
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: period
+          in: query
+          description: >
+            Sliding time window to rank within. Defaults to all-time.
+            Ignored when `gameId` is provided.
+          schema:
+            type: string
+            enum: [daily, weekly, monthly, all-time]
+            default: all-time
+      responses:
+        '200':
+          description: Leaderboard entries ordered by rank
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leaderboard'
+        '400':
+          description: Invalid period value
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: gameId provided but does not match an existing game
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /leaderboard/{gameId}/score:
+    put:
+      tags: [Leaderboard]
+      summary: Set the authenticated player's score for a game
+      description: >
+        Overwrites the authenticated player's stored score for this game
+        with the given value - intended for the game SDK to push score
+        updates. There is no "keep highest" logic: each call replaces the
+        previous value outright. The first call for a given player/game pair
+        creates the row.
+      operationId: updateGameScore
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateScoreRequest'
+      responses:
+        '200':
+          description: Score stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameScore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: gameId does not match an existing game
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        JWT issued by /auth/login or /auth/register.
+        Send it as `Authorization: Bearer <token>`.
+
+  parameters:
+    PlayerId:
+      name: id
+      in: path
+      required: true
+      description: Unique player identifier
+      schema:
+        type: string
+        format: uuid
+
+    GiftId:
+      name: id
+      in: path
+      required: true
+      description: Unique gift identifier
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Invalid request payload
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid authentication token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Authenticated but not allowed to perform this action
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          example: player_one
+        email:
+          type: string
+          format: email
+          example: player_one@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          example: S3cur3P@ss
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: player_one
+        password:
+          type: string
+          format: password
+          example: S3cur3P@ss
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+
+    AuthResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn, player]
+      properties:
+        accessToken:
+          type: string
+          description: JWT bearer token
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          description: Token lifetime in seconds
+          example: 3600
+        player:
+          $ref: '#/components/schemas/PlayerProfile'
+
+    PlayerProfile:
+      type: object
+      required: [id, username, email, xp, level, coins]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        username:
+          type: string
+          example: player_one
+        email:
+          type: string
+          format: email
+          example: player_one@example.com
+        displayName:
+          type: string
+          nullable: true
+          maxLength: 64
+          example: Pro Gamer
+        avatarUrl:
+          type: string
+          nullable: true
+          example: https://img/avatar.png
+        xp:
+          type: integer
+          format: int64
+          description: Accumulated progress (experience points)
+          minimum: 0
+          example: 0
+        level:
+          type: integer
+          description: Derived from xp (1000 xp per level, starts at 1)
+          minimum: 1
+          example: 1
+        coins:
+          type: integer
+          format: int64
+          description: Coin balance. Not transferable between players (no coin gifting).
+          minimum: 0
+          example: 0
+
+    UpdateProfileRequest:
+      type: object
+      description: All fields optional; only provided (non-null) fields are updated.
+      properties:
+        displayName:
+          type: string
+          maxLength: 64
+          example: Pro Gamer
+        avatarUrl:
+          type: string
+          maxLength: 255
+          example: https://img/avatar.png
+
+    AddCoinsRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Coins added to the current balance
+          example: 100
+
+    UpdateRoleRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [PLAYER, DEVELOPER, ADMIN]
+          description: >
+            New role for the player. Case-insensitive; an unrecognised value
+            returns 400 INVALID_ROLE.
+          example: DEVELOPER
+
+    PlayerRole:
+      type: object
+      required: [id, username, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          example: player_one
+        role:
+          type: string
+          enum: [PLAYER, DEVELOPER, ADMIN]
+          example: DEVELOPER
+
+    CreateItemRequest:
+      type: object
+      required: [name, gameId]
+      properties:
+        name:
+          type: string
+          maxLength: 128
+          example: Golden Pawn
+        gameId:
+          type: string
+          format: uuid
+          description: The existing game this item belongs to.
+
+    Item:
+      type: object
+      required: [id, name, gameId, gameName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Golden Pawn
+        gameId:
+          type: string
+          format: uuid
+        gameName:
+          type: string
+          example: Chess
+
+    AddProgressRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+          description: XP added to the current total
+          example: 1500
+        gameId:
+          type: string
+          format: uuid
+          description: >
+            Optional. If provided, this xp event is attributed to that game.
+            Must reference an existing game (404 GAME_NOT_FOUND otherwise).
+            Does not affect the per-game leaderboard - see
+            `PUT /leaderboard/{gameId}/score`.
+
+    AcquireItemRequest:
+      type: object
+      required: [itemId]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          default: 1
+
+    InventoryItem:
+      type: object
+      required: [itemId, itemName, quantity]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        itemName:
+          type: string
+          example: Golden Pawn
+        gameId:
+          type: string
+          format: uuid
+        gameName:
+          type: string
+          example: Chess
+        quantity:
+          type: integer
+          minimum: 1
+          example: 5
+
+    CreateGameRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 128
+          example: Space Raiders
+        activeVersion:
+          type: string
+          maxLength: 32
+          example: 1.0.0
+        category:
+          type: string
+          maxLength: 64
+          example: arcade
+
+    Game:
+      type: object
+      required: [id, name, category]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Space Raiders
+        activeVersion:
+          type: string
+          example: 1.4.2
+        category:
+          type: string
+          nullable: true
+          example: arcade
+
+    GameList:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Game'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    SendGiftRequest:
+      type: object
+      description: >
+        itemId is required and used for type=ITEM, the only supported gift
+        type (coin gifting is not supported - coins are not transferable
+        between players).
+      required: [recipientId, type]
+      properties:
+        recipientId:
+          type: string
+          format: uuid
+          description: Player receiving the gift
+        type:
+          type: string
+          enum: [ITEM]
+          description: Type of gift. ITEM is the only supported value.
+        itemId:
+          type: string
+          format: uuid
+          description: Item being gifted. Required.
+        message:
+          type: string
+          maxLength: 255
+
+    Gift:
+      type: object
+      required: [id, senderId, recipientId, type, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        senderId:
+          type: string
+          format: uuid
+        recipientId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [ITEM]
+        itemId:
+          type: string
+          format: uuid
+          nullable: true
+        itemName:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [SENT, ACCEPTED]
+        sentAt:
+          type: string
+          format: date-time
+
+    Leaderboard:
+      type: object
+      required: [gameId, period, entries]
+      properties:
+        gameId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Echoes the gameId query param; null for the global leaderboard.
+        period:
+          type: string
+          enum: [daily, weekly, monthly, all-time]
+          description: >
+            Echoes the period query param; defaults to all-time when omitted.
+            Always all-time when gameId is given, since the per-game
+            leaderboard is a flat stored score with no history.
+          example: all-time
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+
+    LeaderboardEntry:
+      type: object
+      required: [rank, playerId, username, score]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+          example: 1
+        playerId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+          format: int64
+          description: >
+            Global leaderboard (no gameId): player xp. Per-game leaderboard
+            (gameId given): the value last set via
+            `PUT /leaderboard/{gameId}/score`.
+          example: 9850
+
+    UpdateScoreRequest:
+      type: object
+      required: [score]
+      properties:
+        score:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >
+            New score for the authenticated player on this game. Overwrites
+            any previously stored value - no "keep highest" logic.
+          example: 9850
+
+    GameScore:
+      type: object
+      required: [gameId, playerId, score]
+      properties:
+        gameId:
+          type: string
+          format: uuid
+        playerId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          format: int64
+          example: 9850
+
+    Pagination:
+      type: object
+      required: [page, pageSize, total]
+      properties:
+        page:
+          type: integer
+          example: 1
+        pageSize:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 137
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: The request payload is invalid.
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              issue:
+                type: string

@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell($env:PGPASSWORD='parola'; & \"C:\\\\Program Files\\\\PostgreSQL\\\\18\\\\bin\\\\psql.exe\" -h localhost -U postgres -d gaming_platform -c \"DROP SCHEMA public CASCADE; CREATE SCHEMA public;\")",
+      "PowerShell(Get-Service *)",
+      "PowerShell(wsl bash -lc \"stat -c '%y %n' /mnt/c/Users/rauce/Documents/GitHub/team-4/src/api/target/classes/com/team4/api/config/SecurityConfig.class /mnt/c/Users/rauce/Documents/GitHub/team-4/src/api/target/classes/com/team4/api/player/PlayerController.class /mnt/c/Users/rauce/Documents/GitHub/team-4/src/api/target/classes/com/team4/api/model/Game.class 2>&1; echo ---SOURCE---; stat -c '%y %n' /mnt/c/Users/rauce/Documents/GitHub/team-4/src/api/src/main/java/com/team4/api/config/SecurityConfig.java /mnt/c/Users/rauce/Documents/GitHub/team-4/src/api/src/main/java/com/team4/api/player/PlayerController.java /mnt/c/Users/rauce/Documents/GitHub/team-4/src/api/src/main/java/com/team4/api/model/Game.java\")",
+      "PowerShell(cd C:\\\\Users\\\\rauce\\\\Documents\\\\GitHub\\\\team-4\\\\src\\\\api; .\\\\mvnw.cmd -q test; Write-Output \"EXITCODE=$LASTEXITCODE\")",
+      "PowerShell($out = .\\\\mvnw.cmd -Dtest=GiftFlowIntegrationTest#unknownReceiverReturnsNotFound test 2>&1 | Out-String; \\($out -split \"`n\" | Select-String -Pattern \"Tests run:|BUILD|FAILED|expected:|but was:|Status expected\" \\) | Select-Object -First 30)",
+      "PowerShell($out = .\\\\mvnw.cmd test 2>&1 | Out-String; \\($out -split \"`n\" | Select-String -Pattern \"Tests run:|BUILD|ERROR|FAIL|char|CHAR|validate\" \\) | Select-Object -Last 30)",
+      "PowerShell($out = .\\\\mvnw.cmd -q -DskipTests compile 2>&1 | Out-String; \\($out -split \"`n\" | Select-String -Pattern \"BUILD|ERROR|postgres\" \\) | Select-Object -First 10; if \\(-not \\($out -match \"ERROR|BUILD FAILURE\"\\)\\) { Write-Output \"COMPILE OK\" })",
+      "PowerShell($out = .\\\\mvnw.cmd -q -Dtest=HashGenTest test 2>&1 | Out-String; \\($out -split \"`n\" | Select-String -Pattern \"ADMIN_HASH=|DEV_HASH=\"\\))",
+      "PowerShell(npm install --prefix $dst 2>&1)",
+      "PowerShell($dst = \"C:\\\\Users\\\\rauce\\\\Gamelof\\\\team-4\\\\src\\\\cms\\\\admin-panel\")"
+    ]
+  }
+}
