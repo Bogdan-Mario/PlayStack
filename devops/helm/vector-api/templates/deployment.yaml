@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vector-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vector-api
+  template:
+    metadata:
+      labels:
+        app: vector-api
+    spec:
+      containers:
+        - name: vector-api
+          image: vector-api:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 5000
+          env:
+            - name: DB_URL
+              value: "mysql+mysqlconnector://admin:***REMOVED***@vector-db.cdgg4ise24c3.eu-north-1.rds.amazonaws.com:3306/vectordb"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"

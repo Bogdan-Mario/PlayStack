@@ -1,0 +1,15 @@
+{
+  "name": "qa-tests",
+  "version": "1.0.0",
+  "description": "Playwright UI tests for the gaming platform CMS",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:demo": "playwright test --headed --project=demo",
+    "test:ui": "playwright test --ui",
+    "test:report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.44.0"
+  }
+}

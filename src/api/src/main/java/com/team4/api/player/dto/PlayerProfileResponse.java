@@ -17,8 +17,7 @@ public record PlayerProfileResponse(
         String avatarUrl,
         long xp,
         int level,
-        long coins,
-        String role) {
+        long coins) {
 
     public static PlayerProfileResponse from(Player player) {
         return new PlayerProfileResponse(
@@ -29,7 +28,6 @@ public record PlayerProfileResponse(
                 player.getAvatarUrl(),
                 player.getXp(),
                 Progression.levelForXp(player.getXp()),
-                player.getCoins(),
-                player.getRole().name());
+                player.getCoins());
     }
 }
